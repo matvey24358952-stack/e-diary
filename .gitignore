@@ -30,3 +30,8 @@ work_kamaz/
 examples/
 reports/
 Diary-1.0-android.apk
+
+# Vosk model (87 MB, downloaded by scripts/fetch-vosk-model.ps1)
+android/app/src/main/assets/vosk-model-ru/
+tools/vosk-model-ru.zip
+

@@ -25,6 +25,7 @@ const voiceLang = ref('ru-RU')
 let voiceSession = null
 let voiceBase = ''
 let voiceTimer = null
+let hadResult = false
 
 onMounted(async () => {
   const saved = await loadVoiceLang()
@@ -71,6 +72,7 @@ async function toggleMic() {
     return
   }
   voiceBase = draft.content
+  hadResult = false
   interim.value = ''
   voiceError.value = ''
   listening.value = true
@@ -82,10 +84,13 @@ async function toggleMic() {
     voiceSession = await startVoice({
       lang: voiceLang.value,
       onPartial: (text) => {
+        voiceError.value = ''
         interim.value = text
         draft.content = joinText(voiceBase, text)
       },
       onFinal: (text) => {
+        hadResult = true
+        voiceError.value = ''
         interim.value = ''
         draft.content = joinText(voiceBase, text)
         voiceBase = draft.content
@@ -97,7 +102,7 @@ async function toggleMic() {
         clearTimeout(voiceTimer)
         const base = voiceBase
         setTimeout(() => {
-          if (draft.content.trim() === base.trim()) {
+          if (!hadResult && draft.content.trim() === base.trim()) {
             voiceError.value = t('voice.empty')
             emit('toast', voiceError.value)
           }

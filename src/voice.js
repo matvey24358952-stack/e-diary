@@ -14,6 +14,18 @@ export function isVoiceSupported() {
 // Listeners of the previous recognition session; removed when a new one starts.
 let releasePrevious = null
 
+function forceOffline() {
+  try {
+    return window.localStorage.getItem('forceVosk') === '1'
+  } catch {
+    return false
+  }
+}
+
+function looksUnavailable(message) {
+  return /not available|unavailable|not supported|not recognizer|recognizer/i.test(String(message || ''))
+}
+
 /**
  * Starts speech recognition.
  * Returns { stop() } or throws.
@@ -37,13 +49,21 @@ export async function startVoice({ lang = 'ru-RU', onPartial, onFinal, onEnd, on
       const req = await SpeechRecognition.requestPermissions()
       if (req.speechRecognition !== 'granted') throw new Error('denied')
     }
+
     // На части устройств available() возвращает false, хотя системный диалог
-    // распознавания всё равно открывается. Поэтому проверка — мягкая.
+    // распознавания всё равно открывается. Поэтому проверка — мягкая:
+    // if it reports false, go straight to the offline Vosk engine.
+    let googleAvailable = true
     try {
       const { available } = await SpeechRecognition.available()
-      if (!available) console.warn('SpeechRecognition.available() = false, trying to launch anyway')
+      googleAvailable = Boolean(available)
     } catch {
-      /* игнорируем: пробуем запустить диалог */
+      googleAvailable = true
+    }
+
+    if (!googleAvailable || forceOffline()) {
+      const { startVosk } = await import('./vosk')
+      return startVosk({ onPartial, onFinal, onEnd, onError })
     }
 
     let released = false
@@ -70,6 +90,21 @@ export async function startVoice({ lang = 'ru-RU', onPartial, onFinal, onEnd, on
       if (data?.status === 'stopped') onEnd?.()
     })
 
+    const session = {
+      stop: async () => {
+        try {
+          await Promise.race([
+            SpeechRecognition.stop(),
+            new Promise((resolve) => setTimeout(resolve, 1500))
+          ])
+        } catch {
+          /* already stopped */
+        }
+        // Late transcript after a manual stop should still reach the field.
+        setTimeout(cleanup, 2000)
+      }
+    }
+
     // Do not await start(): on Android it resolves when recognition finishes,
     // so the caller would not get a session handle while listening.
     // popup: true — Android shows its own "Speak now" dialog with a live level
@@ -85,26 +120,25 @@ export async function startVoice({ lang = 'ru-RU', onPartial, onFinal, onEnd, on
         const match = res?.matches?.[0]
         if (match) onFinal?.(match)
       })
-      .catch((error) => {
+      .catch(async (error) => {
         const message = String(error?.message || error || 'error')
         cleanup()
+        if (looksUnavailable(message)) {
+          // No usable Google recognizer on this device: fall back to Vosk.
+          try {
+            const { startVosk } = await import('./vosk')
+            const vosk = await startVosk({ onPartial, onFinal, onEnd, onError })
+            session.stop = vosk.stop
+            return
+          } catch (offlineError) {
+            onError?.(String(offlineError?.message || message))
+            return
+          }
+        }
         onError?.(message)
       })
 
-    return {
-      stop: async () => {
-        try {
-          await Promise.race([
-            SpeechRecognition.stop(),
-            new Promise((resolve) => setTimeout(resolve, 1500))
-          ])
-        } catch {
-          /* already stopped */
-        }
-        // Late transcript after a manual stop should still reach the field.
-        setTimeout(cleanup, 2000)
-      }
-    }
+    return session
   }
 
   if (platform === 'web') {
