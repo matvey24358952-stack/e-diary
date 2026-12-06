@@ -37,8 +37,14 @@ export async function startVoice({ lang = 'ru-RU', onPartial, onFinal, onEnd, on
       const req = await SpeechRecognition.requestPermissions()
       if (req.speechRecognition !== 'granted') throw new Error('denied')
     }
-    const { available } = await SpeechRecognition.available()
-    if (!available) throw new Error('unsupported')
+    // На части устройств available() возвращает false, хотя системный диалог
+    // распознавания всё равно открывается. Поэтому проверка — мягкая.
+    try {
+      const { available } = await SpeechRecognition.available()
+      if (!available) console.warn('SpeechRecognition.available() = false, trying to launch anyway')
+    } catch {
+      /* игнорируем: пробуем запустить диалог */
+    }
 
     let released = false
     const cleanup = () => {

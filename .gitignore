@@ -20,3 +20,13 @@ tools/
 .android/
 .tmp/
 .idea/
+
+# Другие проекты в этой рабочей папке (не относятся к ежедневнику)
+arena_blood/
+tpu-exchange/
+lab6/
+work/
+work_kamaz/
+examples/
+reports/
+Diary-1.0-android.apk
